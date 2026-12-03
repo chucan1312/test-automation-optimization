@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "testopt-cli"
+version = "0.1.0"
+description = "A CLI for test automation and optimization"
+requires-python = ">=3.11"
+dependencies = ["pytest>=8"]
+
+[project.scripts]
+testopt = "testopt.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
