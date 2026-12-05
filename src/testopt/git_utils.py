@@ -36,3 +36,6 @@ def _run_git(root: Path, args: list[str]) -> list[str]:
     )
         
     return result.stdout.splitlines()
+
+def get_committed_files(root: Path, base: str) -> list[str]:
+    return _run_git(root, ["diff", f"{base}...HEAD", "--name-only"])
