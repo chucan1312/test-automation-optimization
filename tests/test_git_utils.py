@@ -4,7 +4,8 @@ from testopt.git_utils import (
     get_unstaged_files,
     get_staged_files,
     get_untracked_files,
-    get_committed_files
+    get_committed_files,
+    get_changed_files 
 )
 import pytest
 
@@ -189,7 +190,7 @@ def test_get_committed_files_invalid_base(git_repo):
     with pytest.raises(subprocess.CalledProcessError):
         get_committed_files(git_repo, "nonexistent-branch")
         
-def test_get_committed_files_diverged_branch(git_repo, tmp_path):
+def test_get_committed_files_diverged_branch(git_repo):
     file = git_repo / "example.py"
     file.write_text("Example content")
 
@@ -197,7 +198,7 @@ def test_get_committed_files_diverged_branch(git_repo, tmp_path):
     
     subprocess.run(
         ["git", "checkout", "-b", "feature"],
-        cwd=tmp_path,
+        cwd=git_repo,
         capture_output=True,
         check=True
     )
@@ -209,7 +210,7 @@ def test_get_committed_files_diverged_branch(git_repo, tmp_path):
     
     subprocess.run(
         ["git", "switch", "main"],
-        cwd=tmp_path,
+        cwd=git_repo,
         capture_output=True,
         check=True
     )
@@ -227,3 +228,156 @@ def test_get_committed_files_diverged_branch(git_repo, tmp_path):
     )
     
     assert get_committed_files(git_repo, "main") == ["feature.py"]
+    
+def test_get_changed_files_empty(git_repo):
+    assert get_changed_files(git_repo) == []
+
+def test_get_changed_files_combined(git_repo):
+    unstaged = git_repo / "unstaged.py"
+    unstaged.write_text("Original content")
+    
+    _commit_all(git_repo, "Inital commit")
+    
+    unstaged.write_text("Modified content")
+    
+    staged = git_repo / "staged.py"
+    staged.write_text("Staged content")
+    
+    subprocess.run(
+        ["git", "add", "staged.py"],
+        cwd=git_repo,
+        check=True
+    )
+    
+    untracked = git_repo / "untracked.py"
+    untracked.write_text("Untracked content")
+    
+    assert get_changed_files(git_repo) == ["staged.py", "unstaged.py", "untracked.py"]
+    
+    
+def test_get_changed_files_duplicates(git_repo):
+    file = git_repo / "example.py"
+    file.write_text("Original content")
+
+    subprocess.run(
+        ["git", "add", "example.py"],
+        cwd=git_repo,
+        check=True
+    )
+
+    file.write_text("Modified content")
+
+    assert get_changed_files(git_repo) == ["example.py"]
+    
+def test_get_changed_files_with_base(git_repo):
+    file = git_repo / "example.py"
+    file.write_text("Original content")
+
+    _commit_all(git_repo, "Initial commit")
+    
+    committed = git_repo / "committed.py"
+    committed.write_text("Committed content")
+    
+    _commit_all(git_repo, "Second commit")
+    
+    file.write_text("Unstaged content")
+    
+    staged = git_repo / "staged.py"
+    staged.write_text("Staged content")
+    
+    subprocess.run(
+        ["git", "add", "staged.py"],
+        cwd=git_repo,
+        check=True
+    )
+    
+    untracked = git_repo / "untracked.py"
+    untracked.write_text("Untracked content")
+    
+    assert get_changed_files(git_repo, "HEAD~1") == [
+        "committed.py",
+        "example.py",
+        "staged.py",
+        "untracked.py"
+    ]
+    
+    assert get_changed_files(git_repo) == [
+        "example.py",
+        "staged.py",
+        "untracked.py"
+    ]
+    
+def test_get_changed_files_sorted(git_repo):
+    z = git_repo / "z.py"
+    z.write_text("Z content")
+    
+    subprocess.run(
+        ["git", "add", "z.py"],
+        cwd=git_repo,
+        check=True
+    )
+    
+    a = git_repo / "a.py"
+    a.write_text("A content")
+    
+    m = git_repo / "m.py"
+    m.write_text("M content")
+    
+    assert get_changed_files(git_repo) == [
+        "a.py", "m.py", "z.py"
+    ]
+    
+def test_get_changed_files_with_spaces(git_repo):
+    file = git_repo / "my example.py"
+    file.write_text("Example content")
+
+    assert get_changed_files(git_repo) == ["my example.py"]
+    
+def test_get_changed_files_unicode(git_repo):
+    file = git_repo / "café.py"
+    file.write_text("Example content")
+
+    assert get_changed_files(git_repo) == ["café.py"]
+    
+def test_get_changed_files_preserve_whitespace(git_repo):
+    file = git_repo / " example.py"
+    file.write_text("Example content")
+
+    assert get_changed_files(git_repo) == [" example.py"]
+    
+def test_get_changed_files_renamed(git_repo):
+    file = git_repo / "old.py"
+    file.write_text("Example content")
+    
+    _commit_all(git_repo, "Initial commit")
+    
+    subprocess.run(
+        ["git", "mv", "old.py", "new.py"],
+        cwd=git_repo,
+        capture_output=True,
+        check=True
+    )
+    
+    assert get_changed_files(git_repo) == ["new.py", "old.py"]
+    
+def test_get_changed_files_invalid_repo(tmp_path):
+    with pytest.raises(subprocess.CalledProcessError):
+        get_changed_files(tmp_path)
+        
+def test_get_changed_files_os_error(git_repo, monkeypatch):
+    def fake_run(*args, **kwargs):
+        raise OSError("Unable to start process")
+    
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    
+    with pytest.raises(OSError):
+        get_changed_files(git_repo)
+    
+def test_get_changed_files_invalid_base(git_repo):
+    file = git_repo / " example.py"
+    file.write_text("Example content")
+    
+    _commit_all(git_repo, "Initial commit")
+    
+    with pytest.raises(subprocess.CalledProcessError):
+        get_changed_files(git_repo, "nonexistent-branch")
